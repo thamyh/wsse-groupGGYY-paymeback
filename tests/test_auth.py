@@ -12,7 +12,7 @@ import jwt
 import pytest
 
 from app.auth import hash_password, verify_password
-from app.config import ALGORITHM, SECRET_KEY
+from app.config import ALGORITHM, JWT_SECRET
 from tests.conftest import TEST_USER
 
 # 需要登入才能使用的端點（抽樣每個 router 各一個）
@@ -112,7 +112,7 @@ def test_token_signed_with_wrong_key_returns_401(anon_client):
 def test_expired_token_returns_401(anon_client):
     expired_at = datetime.now(timezone.utc) - timedelta(minutes=1)
     expired = jwt.encode(
-        {"sub": "whoever", "exp": expired_at}, SECRET_KEY, algorithm=ALGORITHM
+        {"sub": "whoever", "exp": expired_at}, JWT_SECRET, algorithm=ALGORITHM
     )
     anon_client.headers["Authorization"] = f"Bearer {expired}"
     assert_error(anon_client.get("/auth/me"), 401, "TOKEN_EXPIRED")
@@ -121,7 +121,7 @@ def test_expired_token_returns_401(anon_client):
 @pytest.mark.parametrize("subject", ["999999", "not-an-id"])
 def test_valid_token_for_unknown_user_returns_401(anon_client, subject):
     """簽章正確但使用者不存在（帳號已刪，或 sub 根本不是合法 id）也要擋下來。"""
-    token = jwt.encode({"sub": subject}, SECRET_KEY, algorithm=ALGORITHM)
+    token = jwt.encode({"sub": subject}, JWT_SECRET, algorithm=ALGORITHM)
     anon_client.headers["Authorization"] = f"Bearer {token}"
     assert_error(anon_client.get("/auth/me"), 401, "INVALID_TOKEN")
 

@@ -4,14 +4,16 @@
 
 | 環境變數 | 預設值 | 說明 |
 |---|---|---|
-| SECRET_KEY | （開發用預設值） | JWT 簽章金鑰，正式環境**必須**自行設定 |
+| APP_ENV | development | 執行環境；設為 production 時會強制檢查 JWT_SECRET |
+| JWT_SECRET | （開發用預設值） | JWT 簽章金鑰；APP_ENV=production 時沒設會直接報錯、服務不啟動 |
 | ACCESS_TOKEN_EXPIRE_MINUTES | 60 | Access Token 有效分鐘數 |
 | LOG_LEVEL | INFO | 日誌等級 |
-| DATABASE_URL | （未使用） | 預留給 Database 週次 |
+| DATABASE_URL | 本機 SQLite | 見 app/database.py |
 """
 
 import logging
 import os
+from typing import Mapping
 
 APP_VERSION = "0.3.0"
 
@@ -19,9 +21,26 @@ APP_VERSION = "0.3.0"
 
 ALGORITHM = "HS256"
 
-# 開發與測試用的預設金鑰。正式環境一定要用環境變數覆蓋，否則 token 可被偽造。
-_DEV_SECRET_KEY = "dev-only-insecure-secret-change-me"
-SECRET_KEY = os.getenv("SECRET_KEY") or _DEV_SECRET_KEY
+# 開發、測試與 CI 用的預設金鑰。正式環境一定要用 JWT_SECRET 覆蓋，否則 token 可被偽造。
+_DEV_JWT_SECRET = "dev-only-insecure-secret-change-me"
+
+
+def is_production(environ: Mapping[str, str] = os.environ) -> bool:
+    return environ.get("APP_ENV", "development").strip().lower() == "production"
+
+
+def resolve_jwt_secret(environ: Mapping[str, str] = os.environ) -> str:
+    """決定 JWT 金鑰：有設 JWT_SECRET 就用；沒設時開發環境用預設值，正式環境直接報錯。"""
+    secret = environ.get("JWT_SECRET", "").strip()
+    if secret:
+        return secret
+    if is_production(environ):
+        raise RuntimeError("APP_ENV=production 時必須設定 JWT_SECRET 環境變數，服務不啟動")
+    return _DEV_JWT_SECRET
+
+
+APP_ENV = os.getenv("APP_ENV", "development").strip().lower()
+JWT_SECRET = resolve_jwt_secret()  # 正式環境沒設時，在 import 階段就失敗，uvicorn 起不來
 
 ACCESS_TOKEN_EXPIRE_MINUTES = int(os.getenv("ACCESS_TOKEN_EXPIRE_MINUTES", "60"))
 
@@ -40,8 +59,8 @@ def configure_logging() -> None:
 
 
 def warn_if_insecure() -> None:
-    """正式環境忘了設 SECRET_KEY 時，在日誌留下明確警告。"""
-    if SECRET_KEY == _DEV_SECRET_KEY:
+    """開發環境沒設 JWT_SECRET 時，在日誌留下提醒（正式環境沒設在更早就會報錯）。"""
+    if JWT_SECRET == _DEV_JWT_SECRET:
         logging.getLogger("paymeback").warning(
-            "SECRET_KEY 未設定，正在使用開發用預設金鑰；正式環境請務必設定 SECRET_KEY 環境變數。"
+            "JWT_SECRET 未設定，正在使用開發用預設金鑰；正式環境請設定 JWT_SECRET 並設 APP_ENV=production。"
         )

@@ -78,11 +78,12 @@ pytest --cov=app --cov-report=term-missing
 
 ## 環境變數
 
-本機開發不設也能跑（會使用開發用預設值並在日誌提出警告），**正式環境必須設定 `SECRET_KEY`**。
+本機開發與 CI 不設也能跑（使用開發用預設金鑰並在日誌提出警告）。**正式環境請設 `APP_ENV=production` 與 `JWT_SECRET`**，只設前者沒設後者時服務會直接報錯、不啟動。
 
 | 變數 | 預設 | 說明 |
 |---|---|---|
-| `SECRET_KEY` | 開發用預設金鑰 | JWT 簽章金鑰，正式環境必設，否則 token 可被偽造 |
+| `APP_ENV` | `development` | 設為 `production` 時強制要求 `JWT_SECRET` |
+| `JWT_SECRET` | 開發用預設金鑰 | JWT 簽章金鑰，正式環境必設，否則 token 可被偽造 |
 | `ACCESS_TOKEN_EXPIRE_MINUTES` | `60` | Access Token 有效分鐘數 |
 | `LOG_LEVEL` | `INFO` | 日誌等級 |
 
@@ -220,7 +221,7 @@ pytest --cov=app --cov-report=term-missing
 ```
 app/
   main.py          # FastAPI 進入點、掛載 Router、Request 日誌、/health
-  config.py        # 環境變數設定（SECRET_KEY、Token 有效期、日誌）
+  config.py        # 環境變數設定（APP_ENV、JWT_SECRET、Token 有效期、日誌）
   schemas.py       # API 輸入／輸出格式（Pydantic，JSON 用 camelCase）
   services.py      # 商業邏輯與商業規則
   auth.py          # 密碼雜湊（bcrypt）、JWT 簽發與驗證、登入依賴
