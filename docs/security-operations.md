@@ -41,6 +41,7 @@ sequenceDiagram
 | 決策 | 為什麼 |
 |---|---|
 | 密碼用 **bcrypt** 雜湊，不存明文 | bcrypt 刻意很慢（一次約 0.2 秒），暴力破解成本高；每個帳號自動帶不同 salt，同密碼雜湊也不同 |
+| 帳號**不分大小寫**，一律存成小寫 | 避免 `GgyyUser`、`ggyyuser` 變成兩個帳號，也避免 Demo 時大小寫打錯就登不進去 |
 | 帳號不存在與密碼錯誤回**同一個錯誤碼**，而且**花一樣的時間** | 避免攻擊者靠錯誤訊息或回應時間差，探測哪些帳號存在。帳號不存在時也會拿假雜湊跑一次 bcrypt（實測 240ms 對 244ms） |
 | JWT（HS256），`sub` 放 user id，有效期 60 分鐘 | 伺服器不用存 session，重啟後舊 token 仍有效；有效期限制 token 外洩的影響時間 |
 | 驗 token 後**再查一次使用者是否存在** | 簽章正確但帳號已刪除的 token 也會被擋下 |
@@ -85,21 +86,29 @@ sequenceDiagram
 
 ## 5. Request 日誌
 
-每個請求記一行，回應 header 帶 `X-Request-ID`：
+每個請求記一行（編號、來源 IP、method、路徑、狀態碼、耗時），回應 header 帶 `X-Request-ID`。
+帳號因登入失敗被鎖時，另記一筆 `paymeback.security` 的 **WARNING**：
 
 ```
-2026-12-21 19:44:44 INFO  paymeback.access | b0d4e634 GET /groups/whatever -> 401 1.1ms
-2026-12-21 19:44:45 INFO  paymeback.access | 56fc9c97 POST /auth/register -> 201 223.8ms
-2026-12-21 19:44:45 INFO  paymeback.access | d1493b2f POST /auth/login -> 401 226.7ms
-2026-12-21 19:44:45 INFO  paymeback.access | 2e4698fe POST /groups -> 201 12.0ms
-2026-12-21 19:44:45 INFO  paymeback.access | 835fd68f GET /groups/00000000-... -> 404 2.2ms
+2026-12-21 20:30:13 INFO  paymeback.access | e0a05553 203.0.113.7 GET /health -> 200 2.6ms
+2026-12-21 20:30:15 INFO  paymeback.access | 0eca1024 198.51.100.9 POST /auth/login -> 401 224.3ms
+2026-12-21 20:30:16 WARNING paymeback.security | 帳號 victim_user 登入失敗 5 次，鎖定 300 秒（來源 198.51.100.9）
+2026-12-21 20:30:16 INFO  paymeback.access | fe7a6a13 198.51.100.9 POST /auth/login -> 429 1.7ms
 ```
 
-（以上為實際執行的輸出。註冊與登入約 220ms 是 bcrypt 刻意放慢的結果，其他請求都在 15ms 以內。）
+（以上為實際以 uvicorn 啟動後的輸出。登入約 220ms 是 bcrypt 刻意放慢的結果，其他請求都在 15ms 以內。）
+
+| 設計 | 說明 |
+|---|---|
+| 來源 IP 取 `X-Forwarded-For` 的第一個 | Render 前面有代理伺服器，直接看連線來源只會看到代理。這個 header 客戶端可以偽造，所以**只拿來記日誌，不拿來做安全判斷**；並過濾掉換行等字元，避免有人塞假的日誌行 |
+| 安全事件只記帳號與 IP | 絕不記密碼或 token（實機日誌搜尋過，0 筆） |
+| 關掉 uvicorn 自己的 access log | 我們的日誌已經包含它的資訊（IP、路徑、狀態碼），再加上編號與耗時；不關的話每個請求會出現兩次 |
 
 **怎麼用來追錯**：使用者回報「剛剛出錯了」時，請他提供回應裡的 `X-Request-ID`（例如 `835fd68f`），
 在 Render 的 Logs 頁面搜尋這 8 個字，就能找到那一次請求的路徑、狀態碼與耗時。
-5xx 會以 WARNING 記錄，未預期的例外會連同 stack trace 一起記錄。
+程式發生未預期的錯誤時，日誌以 ERROR 記下完整 stack trace；回應則維持統一格式
+`{"error": {"code": "INTERNAL_ERROR", "message": "…請提供編號 e05baf9e"}}`，不把內部錯誤細節給客戶端，
+但附上編號讓使用者回報。
 
 ## 6. 環境變數
 

@@ -13,7 +13,7 @@ from typing import Optional
 from fastapi import Depends, FastAPI
 from fastapi.responses import JSONResponse, RedirectResponse
 
-from .auth import get_current_user
+from .auth import get_client_ip, get_current_user
 from .config import (
     APP_VERSION,
     LOGIN_LOCKOUT_SECONDS,
@@ -22,7 +22,7 @@ from .config import (
     warn_if_insecure,
 )
 from .database import Database
-from .errors import register_error_handlers
+from .errors import _error_body, register_error_handlers
 from .rate_limit import LoginRateLimiter
 from .repository import SqlAlchemyRepository
 from .routers import auth, expenses, groups, payments, settlements
@@ -87,24 +87,33 @@ def create_app(database_url: Optional[str] = None) -> FastAPI:
 
     @app.middleware("http")
     async def log_requests(request, call_next):
-        """每個請求記一行：method、路徑、狀態碼、耗時，並回傳 X-Request-ID 方便追錯。"""
+        """每個請求記一行：編號、來源 IP、method、路徑、狀態碼、耗時，並回傳 X-Request-ID 方便追錯。"""
         request_id = uuid.uuid4().hex[:8]
         request.state.request_id = request_id
+        client_ip = get_client_ip(request)
         started = time.perf_counter()
         try:
             response = await call_next(request)
         except Exception:
+            # 未預期的錯誤：日誌記完整 stack trace，回應仍維持統一錯誤格式並附上編號
             elapsed = (time.perf_counter() - started) * 1000
             access_log.exception(
-                "%s %s %s -> 500 %.1fms", request_id, request.method, request.url.path, elapsed
+                "%s %s %s %s -> 500 %.1fms", request_id, client_ip, request.method, request.url.path, elapsed
             )
-            raise
+            return JSONResponse(
+                status_code=500,
+                content=_error_body(
+                    "INTERNAL_ERROR", f"伺服器發生未預期的錯誤，回報問題時請提供編號 {request_id}"
+                ),
+                headers={"X-Request-ID": request_id},
+            )
         elapsed = (time.perf_counter() - started) * 1000
         level = logging.WARNING if response.status_code >= 500 else logging.INFO
         access_log.log(
             level,
-            "%s %s %s -> %s %.1fms",
+            "%s %s %s %s -> %s %.1fms",
             request_id,
+            client_ip,
             request.method,
             request.url.path,
             response.status_code,

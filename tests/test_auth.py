@@ -194,3 +194,84 @@ def test_requests_are_logged(anon_client, caplog):
     with caplog.at_level("INFO", logger="paymeback.access"):
         anon_client.get("/health")
     assert any("GET /health -> 200" in record.getMessage() for record in caplog.records)
+
+
+# ---------- 帳號不分大小寫 ----------
+
+
+def test_username_is_case_insensitive(anon_client):
+    """GgyyUser 與 ggyyuser 是同一個帳號：不能重複註冊，大小寫打錯也能登入。"""
+    created = anon_client.post("/auth/register", json={"username": "GgyyUser", "password": "Passw0rd!123"})
+    assert created.status_code == 201
+    assert created.json()["username"] == "ggyyuser"  # 一律存成小寫
+
+    duplicate = anon_client.post("/auth/register", json={"username": "ggyyuser", "password": "OtherPass!456"})
+    assert_error(duplicate, 409, "USERNAME_TAKEN")
+
+    for spelling in ["ggyyuser", "GGYYUSER", "gGyYuSeR"]:
+        assert anon_client.post("/auth/login", json={"username": spelling, "password": "Passw0rd!123"}).status_code == 200
+
+
+# ---------- 未預期的錯誤（500） ----------
+
+
+def _add_broken_route(app):
+    @app.get("/_test_boom")
+    def boom():
+        raise RuntimeError("simulated bug")
+
+
+def test_unhandled_error_returns_unified_format_with_request_id(app, anon_client):
+    """程式出錯時也要是統一錯誤格式，並附上 X-Request-ID 讓使用者回報。"""
+    _add_broken_route(app)
+    response = anon_client.get("/_test_boom")
+    assert response.status_code == 500
+    request_id = response.headers["X-Request-ID"]
+    assert response.json()["error"]["code"] == "INTERNAL_ERROR"
+    assert request_id in response.json()["error"]["message"]
+    assert "simulated bug" not in response.text  # 不把內部錯誤細節洩漏給客戶端
+
+
+def test_unhandled_error_is_logged_with_traceback(app, anon_client, caplog):
+    _add_broken_route(app)
+    with caplog.at_level("ERROR", logger="paymeback.access"):
+        request_id = anon_client.get("/_test_boom").headers["X-Request-ID"]
+    record = next(r for r in caplog.records if r.levelname == "ERROR")
+    assert request_id in record.getMessage()  # 用回應裡的編號就能在日誌找到這一筆
+    assert record.exc_info is not None        # 有完整 stack trace
+
+
+# ---------- 來源 IP 與安全事件 ----------
+
+
+def test_access_log_includes_client_ip_from_proxy_header(anon_client, caplog):
+    """Render 前面有代理伺服器，真正的來源 IP 在 X-Forwarded-For 第一個。"""
+    with caplog.at_level("INFO", logger="paymeback.access"):
+        anon_client.get("/health", headers={"X-Forwarded-For": "203.0.113.7, 10.0.0.1"})
+    assert any("203.0.113.7 GET /health -> 200" in r.getMessage() for r in caplog.records)
+
+
+def test_client_ip_header_cannot_inject_log_lines(anon_client, caplog):
+    with caplog.at_level("INFO", logger="paymeback.access"):
+        anon_client.get("/health", headers={"X-Forwarded-For": "1.2.3.4 FAKE LOG LINE"})
+    line = next(r.getMessage() for r in caplog.records if "/health" in r.getMessage())
+    assert "FAKE LOG LINE" not in line
+
+
+def test_lockout_is_logged_as_security_warning(anon_client, caplog):
+    """帳號被鎖時記一筆 WARNING：有帳號與來源 IP，絕對沒有密碼。"""
+    wrong = {"username": TEST_USER["username"], "password": "SuperSecretGuess1"}
+    with caplog.at_level("WARNING", logger="paymeback.security"):
+        for _ in range(5):
+            anon_client.post("/auth/login", json=wrong, headers={"X-Forwarded-For": "198.51.100.9"})
+    warnings = [r.getMessage() for r in caplog.records if r.name == "paymeback.security"]
+    assert len(warnings) == 1
+    assert TEST_USER["username"] in warnings[0] and "198.51.100.9" in warnings[0]
+    assert "SuperSecretGuess1" not in warnings[0]
+
+
+def test_uvicorn_access_log_is_disabled():
+    """避免每個請求在日誌裡出現兩次（uvicorn 一次、我們一次）。"""
+    import logging
+
+    assert logging.getLogger("uvicorn.access").disabled is True

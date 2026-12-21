@@ -184,8 +184,11 @@ class CalculateIn(CamelModel):
 
 Username = Annotated[
     str,
-    StringConstraints(strip_whitespace=True, min_length=3, max_length=50, pattern=r"^[A-Za-z0-9_.-]+$"),
-    Field(description="3~50 字，僅限英數字與 _ . -", examples=["ggyy_demo"]),
+    # to_lower：帳號不分大小寫，一律存成小寫（GgyyUser 與 ggyyuser 是同一個帳號）
+    StringConstraints(
+        strip_whitespace=True, to_lower=True, min_length=3, max_length=50, pattern=r"^[A-Za-z0-9_.-]+$"
+    ),
+    Field(description="3~50 字，僅限英數字與 _ . -，不分大小寫", examples=["ggyy_demo"]),
 ]
 
 

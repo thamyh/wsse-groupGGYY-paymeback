@@ -63,6 +63,9 @@ def configure_logging() -> None:
         format="%(asctime)s %(levelname)-5s %(name)s | %(message)s",
         datefmt="%Y-%m-%d %H:%M:%S",
     )
+    # 我們的 middleware 已經記了每個請求（含來源 IP、編號、耗時），
+    # 關掉 uvicorn 自己的 access log，避免每個請求在日誌裡出現兩次
+    logging.getLogger("uvicorn.access").disabled = True
 
 
 def warn_if_insecure() -> None:

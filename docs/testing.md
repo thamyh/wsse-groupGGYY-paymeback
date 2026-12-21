@@ -2,7 +2,7 @@
 
 ## 一句話
 
-**104 個自動化測試、程式碼覆蓋率 92%**；每次 push 與 PR 由 GitHub Actions 自動執行，
+**111 個自動化測試、程式碼覆蓋率 92%**；每次 push 與 PR 由 GitHub Actions 自動執行，
 每個測試各自使用一個暫存 SQLite 資料庫，互不污染、結果可重現。
 
 ```powershell
@@ -18,10 +18,10 @@ pytest --cov=app --cov-report=term-missing # 附覆蓋率與未覆蓋的行號
 | 資料庫層 | `tests/test_database.py` | 19 | 資料表、約束條件、重啟後資料還在、`DATABASE_URL` 切換 | SQLAlchemy + 暫存 SQLite |
 | 帳號資料層 | `tests/test_users.py` | 3 | `users` 表的新增、查詢、唯一性 | SQLAlchemy + 暫存 SQLite |
 | API 端到端 | `tests/test_api.py` | 23 | Client → API → Service → Repository → DB，墾丁情境與各種錯誤 | 完整 App |
-| 安全性與維運 | `tests/test_auth.py` | 30 | 註冊登入、401、偽造／過期 token、`/health`、日誌 | 完整 App |
+| 安全性與維運 | `tests/test_auth.py` | 37 | 註冊登入、帳號大小寫、401、偽造／過期 token、500 格式、`/health`、日誌與安全事件 | 完整 App |
 | 登入次數限制 | `tests/test_rate_limit.py` | 11 | 失敗 5 次鎖住、解鎖、清零、過期、不存在的帳號 | 完整 App＋假時鐘 |
 | 設定 | `tests/test_config.py` | 8 | `JWT_SECRET`／`APP_ENV` 規則，含實際啟動 App | 子行程 |
-| **合計** | | **104** | | |
+| **合計** | | **111** | | |
 
 數量為 pytest 實際收集的測試數（含 `parametrize` 展開）。
 
@@ -79,6 +79,7 @@ BR-01、02、07 **同時在 Service 層與資料庫層各測一次**：即使 Se
 | 409 | `DUPLICATE_MEMBER_NAME`、`MEMBER_HAS_RECORDS`、`USERNAME_TAKEN` 等 |
 | 422 | `VALIDATION_ERROR`、`SHARES_SUM_MISMATCH`、`DUPLICATE_PARTICIPANT` 等 |
 | 429 | `TOO_MANY_LOGIN_ATTEMPTS`（並檢查 `Retry-After`） |
+| 500 | `INTERNAL_ERROR`（並檢查有請求編號、沒有洩漏內部錯誤訊息） |
 | 503 | `/health` 在資料庫連不上時 |
 
 ## 覆蓋率

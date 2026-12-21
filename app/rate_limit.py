@@ -52,7 +52,8 @@ class LoginRateLimiter:
                 return None
             return max(1, math.ceil(remaining))
 
-    def record_failure(self, username: str) -> None:
+    def record_failure(self, username: str) -> bool:
+        """記一次失敗；這次失敗讓帳號被鎖住時回傳 True。"""
         key = self._key(username)
         now = self.clock()
         with self._lock:
@@ -60,11 +61,13 @@ class LoginRateLimiter:
             attempts.append(now)
             while attempts and now - attempts[0] > self.lockout_seconds:
                 attempts.popleft()  # 太久以前的失敗不算
-            if len(attempts) >= self.max_attempts:
+            locked = len(attempts) >= self.max_attempts
+            if locked:
                 self._locked_until[key] = now + self.lockout_seconds
                 attempts.clear()
             if len(self._failures) > _PRUNE_THRESHOLD:
                 self._prune(now)
+            return locked
 
     def record_success(self, username: str) -> None:
         key = self._key(username)

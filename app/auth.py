@@ -10,6 +10,7 @@
 帳號的實際存取一律透過 `request.app.state.user_repo`（UserRepository）。
 """
 
+import logging
 from datetime import datetime, timedelta, timezone
 from typing import Optional
 
@@ -32,6 +33,21 @@ from .user_repository import User, UsernameTaken
 
 def hash_password(password: str) -> str:
     return bcrypt.hashpw(password.encode("utf-8"), bcrypt.gensalt()).decode("utf-8")
+
+
+security_log = logging.getLogger("paymeback.security")
+
+
+def get_client_ip(request: Request) -> str:
+    """來源 IP。Render 前面有代理伺服器，真正的來源在 X-Forwarded-For 的第一個。
+
+    只拿來記日誌，不拿來做安全判斷（這個 header 客戶端可以偽造）。
+    """
+    forwarded = request.headers.get("x-forwarded-for", "")
+    ip = forwarded.split(",")[0].strip() if forwarded else (request.client.host if request.client else "")
+    # 避免有人在 header 塞換行或超長字串污染日誌
+    ip = "".join(ch for ch in ip if ch.isalnum() or ch in ".:-_")[:45]
+    return ip or "-"
 
 
 # 帳號不存在時拿來「陪跑」一次 bcrypt，讓回應時間跟密碼錯誤一樣，避免靠時間差探測帳號
@@ -85,7 +101,7 @@ class AuthService:
         except UsernameTaken:
             raise conflict("USERNAME_TAKEN", f"帳號 {username} 已經被註冊")
 
-    def authenticate(self, username: str, password: str) -> User:
+    def authenticate(self, username: str, password: str, client_ip: str = "-") -> User:
         # 失敗太多次的帳號先擋下，連 bcrypt 都不跑
         if self.limiter is not None:
             wait = self.limiter.retry_after(username)
@@ -103,8 +119,12 @@ class AuthService:
             ok = verify_password(password, user.password_hash)
 
         if not ok:
-            if self.limiter is not None:
-                self.limiter.record_failure(username)
+            if self.limiter is not None and self.limiter.record_failure(username):
+                # 安全事件：只記帳號與來源 IP，絕不記密碼
+                security_log.warning(
+                    "帳號 %s 登入失敗 %d 次，鎖定 %d 秒（來源 %s）",
+                    username, self.limiter.max_attempts, self.limiter.lockout_seconds, client_ip,
+                )
             raise unauthorized("INVALID_CREDENTIALS", "帳號或密碼錯誤")
         if self.limiter is not None:
             self.limiter.record_success(username)
