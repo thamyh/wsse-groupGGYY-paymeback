@@ -9,6 +9,19 @@
 | Members | 李集雋、陳宗佑、譚彥行、龔泓儒、謝長陵、邱旭廷 |
 | 技術 | Python + FastAPI + SQLAlchemy（本機 SQLite、正式環境 PostgreSQL） |
 
+## 線上服務
+
+| 項目 | 網址 |
+|---|---|
+| Production | <https://paymeback.onrender.com> |
+| Swagger UI（API Docs） | <https://paymeback.onrender.com/docs> |
+| OpenAPI JSON | <https://paymeback.onrender.com/openapi.json> |
+| Health Check | <https://paymeback.onrender.com/health> |
+
+部署在 Render（Docker）＋ Neon PostgreSQL，詳見 [docs/deployment.md](docs/deployment.md)。
+
+> Render 免費方案閒置 15 分鐘會休眠，休眠後第一個請求要等 30～50 秒喚醒。
+
 ## Problem Statement
 
 多人共同消費時，錢由不同人輪流先付；事後要算清「誰該給誰多少」既麻煩又容易出錯，而且轉帳次數很多。

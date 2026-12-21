@@ -54,7 +54,7 @@ GitHub (main) ──▶ Render Web Service ──▶ Neon PostgreSQL
 
 | 變數 | 用途 |
 |---|---|
-| `APP_ENV` | 執行環境標記，正式環境設 `production`（目前程式尚未讀取，預留給 JWT 判斷是否為正式環境） |
+| `APP_ENV` | 執行環境標記，正式環境設 `production`；設了 `production` 卻沒設 `JWT_SECRET` 時服務會拒絕啟動 |
 | `DATABASE_URL` | Neon PostgreSQL 連線字串（`postgresql://...?sslmode=require`）；未設定則用 SQLite |
 | `JWT_SECRET` | 簽發／驗證 JWT 的密鑰，正式環境必須設定強隨機值 |
 
@@ -63,8 +63,8 @@ GitHub (main) ──▶ Render Web Service ──▶ Neon PostgreSQL
 **Render 設定**
 
 - Health Check Path：`/health`
-- Production URL：TBD
-- Swagger URL：TBD
+- Production URL：<https://paymeback.onrender.com>
+- Swagger URL：<https://paymeback.onrender.com/docs>
 
 ## 4. Known limits
 
