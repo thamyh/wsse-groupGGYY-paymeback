@@ -71,6 +71,23 @@ def test_login_with_unknown_user_returns_same_error(anon_client):
     assert_error(anon_client.post("/auth/login", json=unknown), 401, "INVALID_CREDENTIALS")
 
 
+def test_unknown_user_still_runs_bcrypt(monkeypatch):
+    """帳號不存在時也要跑一次 bcrypt，回應時間才不會洩漏帳號是否存在。"""
+    import app.auth as auth_module
+
+    calls = []
+    real_verify = auth_module.verify_password
+    monkeypatch.setattr(auth_module, "verify_password", lambda p, h: calls.append(h) or real_verify(p, h))
+
+    class EmptyRepo:
+        def get_user_by_username(self, username):
+            return None
+
+    with pytest.raises(Exception):
+        auth_module.AuthService(EmptyRepo()).authenticate("nobody_here", "Passw0rd!123")
+    assert calls == [auth_module._DUMMY_HASH]
+
+
 @pytest.mark.parametrize("password", ["short", "1234567"])
 def test_password_must_be_long_enough(anon_client, password):
     body = {"username": "someone_new", "password": password}

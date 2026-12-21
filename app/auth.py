@@ -33,6 +33,10 @@ def hash_password(password: str) -> str:
     return bcrypt.hashpw(password.encode("utf-8"), bcrypt.gensalt()).decode("utf-8")
 
 
+# 帳號不存在時拿來「陪跑」一次 bcrypt，讓回應時間跟密碼錯誤一樣，避免靠時間差探測帳號
+_DUMMY_HASH = bcrypt.hashpw(b"dummy-password-for-timing", bcrypt.gensalt()).decode("utf-8")
+
+
 def verify_password(password: str, password_hash: str) -> bool:
     try:
         return bcrypt.checkpw(password.encode("utf-8"), password_hash.encode("utf-8"))
@@ -81,8 +85,11 @@ class AuthService:
 
     def authenticate(self, username: str, password: str) -> User:
         user = self.users.get_user_by_username(username)
-        # 帳號不存在與密碼錯誤回同一種錯誤，避免被用來探測哪些帳號存在
-        if user is None or not verify_password(password, user.password_hash):
+        # 帳號不存在與密碼錯誤回同一種錯誤、花差不多的時間，避免被用來探測哪些帳號存在
+        if user is None:
+            verify_password(password, _DUMMY_HASH)
+            raise unauthorized("INVALID_CREDENTIALS", "帳號或密碼錯誤")
+        if not verify_password(password, user.password_hash):
             raise unauthorized("INVALID_CREDENTIALS", "帳號或密碼錯誤")
         return user
 

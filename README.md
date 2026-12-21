@@ -245,6 +245,8 @@ docs/
   algorithm.md     # 演算法說明
   database.md      # 資料庫設計：ERD、資料表說明、Repository 介面、Demo 步驟
   schema.sql       # PostgreSQL 的 CREATE TABLE（由程式產生）
+  testing.md       # 自動化測試：分層、商業規則對應、覆蓋率
+  security-operations.md  # 登入驗證流程、安全設計、/health、日誌、Demo 腳本
 ```
 
 分層：**Router**（收發 HTTP）→ **Service**（商業規則）→ **Repository**（存資料）→ **資料庫**。
