@@ -1,17 +1,12 @@
 """API 端到端測試：用墾丁情境跑完整流程，並檢查商業規則與錯誤格式。"""
 
 import pytest
-from fastapi.testclient import TestClient
-
-from app.main import create_app
 
 MEMBERS = ["小明", "小華", "小美", "阿傑", "阿哲", "小芳"]  # 對應 m1 ~ m6
 ALL = ["m1", "m2", "m3", "m4", "m5", "m6"]
 
 
-@pytest.fixture
-def client():
-    return TestClient(create_app())  # 每個測試都用全新的資料
+# client fixture 在 tests/conftest.py：每個測試都用自己的暫存資料庫
 
 
 @pytest.fixture
@@ -93,6 +88,12 @@ def test_duplicate_member_name_is_rejected(client, group_id):
     assert response.json()["error"]["code"] == "DUPLICATE_MEMBER_NAME"
 
 
+def test_duplicate_names_when_creating_group_store_nothing(client):
+    response = client.post("/groups", json={"name": "重複", "members": ["小明", "小明"]})
+    assert response.status_code == 409
+    assert response.json()["error"]["code"] == "DUPLICATE_MEMBER_NAME"
+
+
 def test_group_is_limited_to_30_members(client):
     gid = client.post("/groups", json={"name": "大社團", "members": [f"人{i}" for i in range(30)]}).json()["id"]
     response = client.post(f"/groups/{gid}/members", json={"name": "第31人"})
@@ -111,6 +112,8 @@ def test_member_without_records_can_be_removed(client, group_id):
     add_expense(client, group_id, "m1", 500, ["m1", "m2"])
     assert client.delete(f"/groups/{group_id}/members/m6").status_code == 204
     assert client.delete(f"/groups/{group_id}/members/m6").status_code == 404
+    # 刪掉的 ID 不會被重複使用
+    assert client.post(f"/groups/{group_id}/members", json={"name": "新朋友"}).json()["id"] == "m7"
 
 
 # ---------- 支出與商業規則 ----------

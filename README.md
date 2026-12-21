@@ -7,7 +7,7 @@
 | Project Title | 你錢給我（PayMeBack） |
 | Group Number | GGYY |
 | Members | 李集雋、陳宗佑、譚彥行、龔泓儒、謝長陵、邱旭廷 |
-| 技術 | Python + FastAPI（資料暫存於記憶體） |
+| 技術 | Python + FastAPI + SQLAlchemy（本機 SQLite、正式環境 PostgreSQL） |
 
 ## Problem Statement
 
@@ -27,6 +27,7 @@
 - 每人淨額計算
 - 最少轉帳結算建議（精確解＋貪婪法自動切換）
 - 還款紀錄
+- 資料存進資料庫（SQLite／PostgreSQL），重開伺服器資料還在
 - OpenAPI 文件（Swagger UI）＋自動化測試
 
 不包含：使用者登入、真實金流、多幣別、前端 App（詳見 [docs/proposal.md](docs/proposal.md)）。
@@ -47,6 +48,15 @@ uvicorn app.main:app --reload    # 啟動伺服器
 ```
 
 打開瀏覽器到 <http://127.0.0.1:8000/docs>，就能在 Swagger UI 直接測試每個 API。
+
+資料預設存在專案資料夾的 `paymeback.db`（SQLite），重開伺服器資料還在。
+要接 PostgreSQL 就設環境變數 `DATABASE_URL`，詳見 [docs/database.md](docs/database.md)：
+
+```powershell
+$env:DATABASE_URL = "postgresql://帳號:密碼@ep-xxx.neon.tech/neondb?sslmode=require"
+```
+
+想直接看資料庫裡存了什麼：`python -m app.dbtool`
 
 執行測試：
 
@@ -154,24 +164,33 @@ app/
   main.py          # FastAPI 進入點、掛載 Router
   schemas.py       # API 輸入／輸出格式（Pydantic，JSON 用 camelCase）
   services.py      # 商業邏輯與商業規則
-  repository.py    # 資料存取層（目前存在記憶體）
+  repository.py    # 資料存取層（Repository 介面，用 SQLAlchemy 存進資料庫）
+  user_repository.py  # 帳號（users）的資料存取，給 auth 用
+  models.py        # 資料表定義：groups、members、expenses、expense_shares、payments、users
+  database.py      # 資料庫連線（DATABASE_URL 切換 SQLite／PostgreSQL）、get_db
+  dbtool.py        # Demo 小工具：python -m app.dbtool 印出資料庫內容
   settlement.py    # 最少轉帳演算法（純函式，不依賴 FastAPI）
   errors.py        # 統一錯誤格式
   routers/         # 各資源的 API 端點
 tests/
   test_settlement.py  # 演算法單元測試、隨機測試、暴力法比對
   test_api.py         # API 端到端測試（墾丁情境＋各種錯誤）
+  conftest.py         # 共用 fixture：每個測試一個獨立的暫存資料庫
+  test_database.py    # 資料庫測試（重啟後資料還在、約束條件、DATABASE_URL 切換）
+  test_users.py       # 帳號資料表測試
 docs/
   proposal.md      # 提案摘要：需求、商業規則、範圍
   algorithm.md     # 演算法說明
+  database.md      # 資料庫設計：ERD、資料表說明、Repository 介面、Demo 步驟
+  schema.sql       # PostgreSQL 的 CREATE TABLE（由程式產生）
 ```
 
-分層：**Router**（收發 HTTP）→ **Service**（商業規則）→ **Repository**（存資料）。
-之後到 Database 週次，只要把 `repository.py` 換成真正的資料庫實作即可。
+分層：**Router**（收發 HTTP）→ **Service**（商業規則）→ **Repository**（存資料）→ **資料庫**。
+Service 只透過 Repository 存取資料，換資料庫時 Service 與 Router 不用改。
 
 ## 接下來可以做的事
 
 - [ ] 依課程進度補正式 OpenAPI 規格（可以從 `/openapi.json` 匯出當起點）
-- [ ] Repository 改用 SQLite／PostgreSQL
+- [x] Repository 改用 SQLite／PostgreSQL（見 [docs/database.md](docs/database.md)）
 - [ ] Dockerfile 與 GitHub Actions CI（跑 `pytest`）
 - [ ] 延伸功能：依份數分攤、結算限制條件、LINE Bot

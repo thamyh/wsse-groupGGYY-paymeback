@@ -7,6 +7,7 @@
 from fastapi import FastAPI, Request
 from fastapi.exceptions import RequestValidationError
 from fastapi.responses import JSONResponse
+from sqlalchemy.exc import IntegrityError
 from starlette.exceptions import HTTPException as StarletteHTTPException
 
 
@@ -51,6 +52,14 @@ def register_error_handlers(app: FastAPI) -> None:
         return JSONResponse(
             status_code=422,
             content=_error_body("VALIDATION_ERROR", "輸入資料格式錯誤", details),
+        )
+
+    @app.exception_handler(IntegrityError)
+    async def handle_integrity_error(request: Request, exc: IntegrityError):
+        # Service 已經先檢查過商業規則；會走到這裡，通常是兩個請求同時修改同一份資料
+        return JSONResponse(
+            status_code=409,
+            content=_error_body("DATA_CONFLICT", "資料剛被其他請求修改，請重新整理後再試一次"),
         )
 
     @app.exception_handler(StarletteHTTPException)

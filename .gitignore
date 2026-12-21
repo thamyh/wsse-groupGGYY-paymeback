@@ -6,3 +6,8 @@ venv/
 .vscode/
 .idea/
 .DS_Store
+
+# 本機資料庫與環境變數
+*.db
+*.db-journal
+.env
