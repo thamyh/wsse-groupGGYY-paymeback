@@ -1,4 +1,7 @@
-"""API 端到端測試：用墾丁情境跑完整流程，並檢查商業規則與錯誤格式。"""
+"""API 端到端測試：用墾丁情境跑完整流程，並檢查商業規則與錯誤格式。
+
+所有測試都透過 conftest.py 的 `client` fixture，請求會自動帶 Authorization token。
+"""
 
 import pytest
 
@@ -6,7 +9,7 @@ MEMBERS = ["小明", "小華", "小美", "阿傑", "阿哲", "小芳"]  # 對應
 ALL = ["m1", "m2", "m3", "m4", "m5", "m6"]
 
 
-# client fixture 在 tests/conftest.py：每個測試都用自己的暫存資料庫
+# client fixture 在 tests/conftest.py：每個測試都用自己的暫存資料庫，且已登入帶 token
 
 
 @pytest.fixture

@@ -7,7 +7,13 @@ venv/
 .idea/
 .DS_Store
 
-# 本機資料庫與環境變數
+# 本機資料庫
 *.db
 *.db-journal
+
+# 測試覆蓋率
+.coverage
+htmlcov/
+
+# 環境變數（SECRET_KEY 等，絕對不要進版控）
 .env

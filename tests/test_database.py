@@ -13,6 +13,7 @@ from sqlalchemy.schema import CreateTable
 from app.database import Base, Database, normalize_database_url
 from app.main import create_app
 from app.repository import SqlAlchemyRepository
+from tests.conftest import login
 
 TABLES = {"groups", "members", "expenses", "expense_shares", "payments", "users"}
 
@@ -32,6 +33,7 @@ def test_data_survives_restart(db_url):
     """模擬重開伺服器：第二個 App 連到同一個資料庫檔案，資料都還在。"""
     first = create_app(db_url)
     with TestClient(first) as client:
+        token = login(client)
         gid = client.post("/groups", json={"name": "墾丁出遊", "members": ["小明", "小華", "小美"]}).json()["id"]
         client.post(
             f"/groups/{gid}/expenses",
@@ -42,6 +44,8 @@ def test_data_survives_restart(db_url):
 
     second = create_app(db_url)
     with TestClient(second) as client:
+        # 不重新登入，直接沿用重啟前的 token：帳號存在資料庫裡、JWT 也不依賴伺服器記憶體
+        client.headers["Authorization"] = f"Bearer {token}"
         assert [m["name"] for m in client.get(f"/groups/{gid}").json()["members"]] == ["小明", "小華", "小美"]
         assert client.get(f"/groups/{gid}/expenses").json()[0]["description"] == "晚餐"
         assert len(client.get(f"/groups/{gid}/payments").json()) == 1
@@ -55,8 +59,12 @@ def test_database_url_env_var(tmp_path, monkeypatch):
     monkeypatch.setenv("DATABASE_URL", f"sqlite:///{db_file.as_posix()}")
     app = create_app()
     with TestClient(app) as client:
-        assert client.get("/health").json() == {"status": "ok", "database": {"type": "sqlite", "connected": True}}
-        client.post("/groups", json={"name": "測試"})
+        health = client.get("/health").json()
+        assert health["status"] == "ok"
+        assert health["database"]["type"] == "sqlite"
+        assert health["database"]["connected"] is True
+        login(client)
+        assert client.post("/groups", json={"name": "測試"}).status_code == 201
     assert db_file.exists()
 
 
@@ -64,6 +72,7 @@ def test_health_reports_503_when_database_is_down(client, monkeypatch):
     monkeypatch.setattr(client.app.state.database, "ping", lambda: False)
     response = client.get("/health")
     assert response.status_code == 503
+    assert response.json()["status"] == "error"
     assert response.json()["database"]["connected"] is False
 
 

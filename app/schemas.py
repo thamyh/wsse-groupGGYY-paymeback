@@ -13,6 +13,7 @@ from pydantic.alias_generators import to_camel
 
 MAX_MEMBERS = 30  # BR-08
 MAX_AMOUNT = 10_000_000
+MAX_PASSWORD_BYTES = 72  # bcrypt 的硬性上限
 
 # BR-01：金額為新台幣整數「元」，必須大於 0（StrictInt 會拒絕 4200.5、"4200" 這類輸入）
 Amount = Annotated[StrictInt, Field(gt=0, le=MAX_AMOUNT, examples=[4200])]
@@ -176,3 +177,43 @@ class CalculateIn(CamelModel):
         if total != 0:
             raise ValueError(f"淨額總和必須為 0，目前為 {total}")
         return self
+
+
+# ---------- 登入驗證 ----------
+
+
+Username = Annotated[
+    str,
+    StringConstraints(strip_whitespace=True, min_length=3, max_length=50, pattern=r"^[A-Za-z0-9_.-]+$"),
+    Field(description="3~50 字，僅限英數字與 _ . -", examples=["ggyy_demo"]),
+]
+
+
+class RegisterIn(CamelModel):
+    username: Username
+    password: str = Field(min_length=8, max_length=72, examples=["Passw0rd!"])
+
+    @model_validator(mode="after")
+    def check_password_bytes(self):
+        # bcrypt 只處理前 72 個 byte；中文一字 3 bytes，字數檢查不夠，要看實際 byte 數
+        size = len(self.password.encode("utf-8"))
+        if size > MAX_PASSWORD_BYTES:
+            raise ValueError(f"密碼過長（{size} bytes），上限為 {MAX_PASSWORD_BYTES} bytes")
+        return self
+
+
+class LoginIn(CamelModel):
+    username: Username
+    password: str = Field(min_length=1, max_length=200, examples=["Passw0rd!"])
+
+
+class UserOut(CamelModel):
+    id: int
+    username: str
+    created_at: datetime
+
+
+class TokenOut(CamelModel):
+    access_token: str = Field(description="放進 Authorization: Bearer <token>")
+    token_type: str = Field(default="bearer", examples=["bearer"])
+    expires_in: int = Field(description="有效秒數", examples=[3600])

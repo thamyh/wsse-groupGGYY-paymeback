@@ -19,6 +19,10 @@ class AppError(Exception):
         self.message = message
 
 
+def unauthorized(code: str, message: str) -> AppError:
+    return AppError(401, code, message)
+
+
 def not_found(code: str, message: str) -> AppError:
     return AppError(404, code, message)
 
@@ -31,6 +35,10 @@ def unprocessable(code: str, message: str) -> AppError:
     return AppError(422, code, message)
 
 
+# FastAPI / Starlette 自己丟出的 HTTPException 對應到我們的錯誤碼
+_STATUS_CODES = {401: "UNAUTHORIZED", 403: "FORBIDDEN", 404: "NOT_FOUND", 405: "METHOD_NOT_ALLOWED"}
+
+
 def _error_body(code: str, message: str, details=None) -> dict:
     body = {"error": {"code": code, "message": message}}
     if details is not None:
@@ -41,7 +49,13 @@ def _error_body(code: str, message: str, details=None) -> dict:
 def register_error_handlers(app: FastAPI) -> None:
     @app.exception_handler(AppError)
     async def handle_app_error(request: Request, exc: AppError):
-        return JSONResponse(status_code=exc.status_code, content=_error_body(exc.code, exc.message))
+        # 401 依 HTTP 規範要附上 WWW-Authenticate
+        headers = {"WWW-Authenticate": "Bearer"} if exc.status_code == 401 else None
+        return JSONResponse(
+            status_code=exc.status_code,
+            content=_error_body(exc.code, exc.message),
+            headers=headers,
+        )
 
     @app.exception_handler(RequestValidationError)
     async def handle_validation_error(request: Request, exc: RequestValidationError):
@@ -64,5 +78,10 @@ def register_error_handlers(app: FastAPI) -> None:
 
     @app.exception_handler(StarletteHTTPException)
     async def handle_http_error(request: Request, exc: StarletteHTTPException):
-        code = "NOT_FOUND" if exc.status_code == 404 else "HTTP_ERROR"
-        return JSONResponse(status_code=exc.status_code, content=_error_body(code, str(exc.detail)))
+        code = _STATUS_CODES.get(exc.status_code, "HTTP_ERROR")
+        headers = {"WWW-Authenticate": "Bearer"} if exc.status_code == 401 else None
+        return JSONResponse(
+            status_code=exc.status_code,
+            content=_error_body(code, str(exc.detail)),
+            headers=headers,
+        )
