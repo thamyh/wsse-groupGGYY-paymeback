@@ -85,6 +85,8 @@ pytest --cov=app --cov-report=term-missing
 | `APP_ENV` | `development` | 設為 `production` 時強制要求 `JWT_SECRET` |
 | `JWT_SECRET` | 開發用預設金鑰 | JWT 簽章金鑰，正式環境必設，否則 token 可被偽造 |
 | `ACCESS_TOKEN_EXPIRE_MINUTES` | `60` | Access Token 有效分鐘數 |
+| `LOGIN_MAX_ATTEMPTS` | `5` | 同一帳號在鎖定時間內允許登入失敗的次數 |
+| `LOGIN_LOCKOUT_SECONDS` | `300` | 計算失敗次數的時間範圍，也是鎖住的秒數 |
 | `LOG_LEVEL` | `INFO` | 日誌等級 |
 
 ## 用 Swagger UI 跑一次墾丁情境
@@ -178,6 +180,8 @@ pytest --cov=app --cov-report=term-missing
 | 404 | 找不到群組／成員／支出 | `GROUP_NOT_FOUND`、`MEMBER_NOT_FOUND`、`EXPENSE_NOT_FOUND` |
 | 409 | 和現有資料衝突 | `GROUP_FULL`、`DUPLICATE_MEMBER_NAME`、`MEMBER_HAS_RECORDS`、`USERNAME_TAKEN` |
 | 422 | 輸入格式錯誤或違反商業規則 | `VALIDATION_ERROR`、`SHARES_SUM_MISMATCH`、`MEMBER_NOT_IN_GROUP`、`DUPLICATE_PARTICIPANT`、`NOT_ENOUGH_MEMBERS`、`SAME_MEMBER` |
+| 429 | 同一帳號登入失敗次數過多（回應附 `Retry-After` 秒數） | `TOO_MANY_LOGIN_ATTEMPTS` |
+| 500 | 伺服器未預期的錯誤（訊息附請求編號，細節只記在日誌） | `INTERNAL_ERROR` |
 
 ## 健康檢查與日誌
 
@@ -194,12 +198,17 @@ pytest --cov=app --cov-report=term-missing
 
 資料庫以 `SELECT 1` 實際探測；連不上時回 **503**、`status` 為 `error`，並在日誌記一筆 ERROR。
 
-每個請求都會記一行日誌，並在回應帶上 `X-Request-ID`，出錯時可用它在日誌裡找到對應的那一行：
+每個請求記一行日誌（編號、來源 IP、method、路徑、狀態碼、耗時），並在回應帶上 `X-Request-ID`，出錯時可用它在日誌裡找到對應的那一行。
+帳號因登入失敗被鎖時另記一筆 `paymeback.security` 的 WARNING（只記帳號與來源 IP，不記密碼）：
 
 ```
-2026-12-21 21:40:12 INFO  paymeback.access | 3f9a1c2e POST /groups -> 201 12.4ms
-2026-12-21 21:40:15 INFO  paymeback.access | 7b20d4aa GET /groups/xxx -> 401 0.9ms
+2026-12-21 20:30:13 INFO  paymeback.access | e0a05553 203.0.113.7 GET /health -> 200 2.6ms
+2026-12-21 20:30:15 INFO  paymeback.access | 0eca1024 198.51.100.9 POST /auth/login -> 401 224.3ms
+2026-12-21 20:30:16 WARNING paymeback.security | 帳號 victim_user 登入失敗 5 次，鎖定 300 秒（來源 198.51.100.9）
+2026-12-21 20:30:16 INFO  paymeback.access | fe7a6a13 198.51.100.9 POST /auth/login -> 429 1.7ms
 ```
+
+程式發生未預期的錯誤時，回應仍是統一格式（`500 INTERNAL_ERROR`，訊息內附請求編號），完整 stack trace 只記在日誌裡。
 
 ## 商業規則在程式裡的位置
 
@@ -213,8 +222,9 @@ pytest --cov=app --cov-report=term-missing
 | BR-06 | 只由負淨額轉給正淨額，筆數 ≤ 非零人數 − 1 | `app/settlement.py` |
 | BR-07 | 有紀錄的成員不可移除 | `SplitService.remove_member` |
 | BR-08 | 每群組 2～30 人、只支援 TWD | `schemas.MAX_MEMBERS`、`services.CURRENCY` |
-| BR-09 | 密碼只存 bcrypt 雜湊，不存明文；帳號不重複 | `app/auth.py` 的 `hash_password`、`AuthService.register` |
+| BR-09 | 密碼只存 bcrypt 雜湊，不存明文；帳號不重複、不分大小寫（一律存小寫） | `app/auth.py` 的 `hash_password`、`AuthService.register` |
 | BR-10 | 業務端點一律需要有效 token，失敗回 401 | `app/auth.py` 的 `get_current_user` |
+| BR-11 | 同一帳號 5 分鐘內登入失敗 5 次，鎖 5 分鐘（回 429） | `app/rate_limit.py` 的 `LoginRateLimiter` |
 
 ## 專案結構
 

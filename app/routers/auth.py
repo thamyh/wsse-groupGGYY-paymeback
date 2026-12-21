@@ -1,8 +1,8 @@
 """註冊與登入端點（不需要 token）。"""
 
-from fastapi import APIRouter, Depends, status
+from fastapi import APIRouter, Depends, Request, status
 
-from ..auth import AuthService, create_access_token, get_auth_service, get_current_user
+from ..auth import AuthService, create_access_token, get_auth_service, get_client_ip, get_current_user
 from ..config import ACCESS_TOKEN_EXPIRE_MINUTES
 from ..schemas import LoginIn, RegisterIn, TokenOut, UserOut
 from ..user_repository import User
@@ -29,10 +29,13 @@ def register(body: RegisterIn, auth: AuthService = Depends(get_auth_service)):
     "/login",
     response_model=TokenOut,
     summary="登入取得 Access Token",
-    responses={401: {"description": "帳號或密碼錯誤（INVALID_CREDENTIALS）"}},
+    responses={
+        401: {"description": "帳號或密碼錯誤（INVALID_CREDENTIALS）"},
+        429: {"description": "失敗次數過多，暫時鎖住（TOO_MANY_LOGIN_ATTEMPTS），Retry-After 為等待秒數"},
+    },
 )
-def login(body: LoginIn, auth: AuthService = Depends(get_auth_service)):
-    user = auth.authenticate(body.username, body.password)
+def login(body: LoginIn, request: Request, auth: AuthService = Depends(get_auth_service)):
+    user = auth.authenticate(body.username, body.password, client_ip=get_client_ip(request))
     return TokenOut(
         access_token=create_access_token(user),
         token_type="bearer",
