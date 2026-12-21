@@ -29,7 +29,10 @@ def register(body: RegisterIn, auth: AuthService = Depends(get_auth_service)):
     "/login",
     response_model=TokenOut,
     summary="登入取得 Access Token",
-    responses={401: {"description": "帳號或密碼錯誤（INVALID_CREDENTIALS）"}},
+    responses={
+        401: {"description": "帳號或密碼錯誤（INVALID_CREDENTIALS）"},
+        429: {"description": "失敗次數過多，暫時鎖住（TOO_MANY_LOGIN_ATTEMPTS），Retry-After 為等待秒數"},
+    },
 )
 def login(body: LoginIn, auth: AuthService = Depends(get_auth_service)):
     user = auth.authenticate(body.username, body.password)

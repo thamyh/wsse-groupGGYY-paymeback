@@ -2,7 +2,7 @@
 
 ## 一句話
 
-**93 個自動化測試、程式碼覆蓋率 92%**；每次 push 與 PR 由 GitHub Actions 自動執行，
+**104 個自動化測試、程式碼覆蓋率 92%**；每次 push 與 PR 由 GitHub Actions 自動執行，
 每個測試各自使用一個暫存 SQLite 資料庫，互不污染、結果可重現。
 
 ```powershell
@@ -19,8 +19,9 @@ pytest --cov=app --cov-report=term-missing # 附覆蓋率與未覆蓋的行號
 | 帳號資料層 | `tests/test_users.py` | 3 | `users` 表的新增、查詢、唯一性 | SQLAlchemy + 暫存 SQLite |
 | API 端到端 | `tests/test_api.py` | 23 | Client → API → Service → Repository → DB，墾丁情境與各種錯誤 | 完整 App |
 | 安全性與維運 | `tests/test_auth.py` | 30 | 註冊登入、401、偽造／過期 token、`/health`、日誌 | 完整 App |
+| 登入次數限制 | `tests/test_rate_limit.py` | 11 | 失敗 5 次鎖住、解鎖、清零、過期、不存在的帳號 | 完整 App＋假時鐘 |
 | 設定 | `tests/test_config.py` | 8 | `JWT_SECRET`／`APP_ENV` 規則，含實際啟動 App | 子行程 |
-| **合計** | | **93** | | |
+| **合計** | | **104** | | |
 
 數量為 pytest 實際收集的測試數（含 `parametrize` 展開）。
 
@@ -62,6 +63,7 @@ pytest --cov=app --cov-report=term-missing # 附覆蓋率與未覆蓋的行號
 | BR-08 | 每群組 2～30 人 | `test_group_is_limited_to_30_members`、`test_need_at_least_two_members_to_add_expense` |
 | BR-09 | 密碼只存雜湊、帳號不重複 | `test_password_is_hashed_not_stored_in_plaintext`、`test_duplicate_username_is_rejected`、`test_username_must_be_unique` |
 | BR-10 | 業務端點需要有效 token | `test_protected_endpoint_without_token_returns_401`（9 個端點）等 |
+| BR-11 | 登入失敗 5 次鎖 5 分鐘 | `test_locked_after_max_failures_even_with_correct_password`、`test_unlocks_after_lockout_period`、`test_unknown_username_is_locked_too` |
 
 BR-01、02、07 **同時在 Service 層與資料庫層各測一次**：即使 Service 的檢查被繞過，資料庫約束也會擋下來。
 
@@ -76,6 +78,7 @@ BR-01、02、07 **同時在 Service 層與資料庫層各測一次**：即使 Se
 | 404 | `GROUP_NOT_FOUND` 等 |
 | 409 | `DUPLICATE_MEMBER_NAME`、`MEMBER_HAS_RECORDS`、`USERNAME_TAKEN` 等 |
 | 422 | `VALIDATION_ERROR`、`SHARES_SUM_MISMATCH`、`DUPLICATE_PARTICIPANT` 等 |
+| 429 | `TOO_MANY_LOGIN_ATTEMPTS`（並檢查 `Retry-After`） |
 | 503 | `/health` 在資料庫連不上時 |
 
 ## 覆蓋率

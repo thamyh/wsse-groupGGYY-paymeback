@@ -19,7 +19,8 @@ from fastapi import Depends, Request
 from fastapi.security import HTTPAuthorizationCredentials, HTTPBearer
 
 from .config import ACCESS_TOKEN_EXPIRE_MINUTES, ALGORITHM, JWT_SECRET
-from .errors import conflict, unauthorized
+from .errors import conflict, too_many_requests, unauthorized
+from .rate_limit import LoginRateLimiter
 
 from .user_repository import User, UsernameTaken
 
@@ -74,8 +75,9 @@ def decode_access_token(token: str) -> dict:
 class AuthService:
     """包在 UserRepository 外面的一層，負責雜湊密碼與把例外轉成統一錯誤格式。"""
 
-    def __init__(self, user_repo) -> None:
+    def __init__(self, user_repo, limiter: Optional[LoginRateLimiter] = None) -> None:
         self.users = user_repo
+        self.limiter = limiter
 
     def register(self, username: str, password: str) -> User:
         try:
@@ -84,13 +86,28 @@ class AuthService:
             raise conflict("USERNAME_TAKEN", f"帳號 {username} 已經被註冊")
 
     def authenticate(self, username: str, password: str) -> User:
+        # 失敗太多次的帳號先擋下，連 bcrypt 都不跑
+        if self.limiter is not None:
+            wait = self.limiter.retry_after(username)
+            if wait is not None:
+                raise too_many_requests(
+                    "TOO_MANY_LOGIN_ATTEMPTS", f"登入失敗次數過多，請 {wait} 秒後再試", retry_after=wait
+                )
+
         user = self.users.get_user_by_username(username)
         # 帳號不存在與密碼錯誤回同一種錯誤、花差不多的時間，避免被用來探測哪些帳號存在
         if user is None:
             verify_password(password, _DUMMY_HASH)
+            ok = False
+        else:
+            ok = verify_password(password, user.password_hash)
+
+        if not ok:
+            if self.limiter is not None:
+                self.limiter.record_failure(username)
             raise unauthorized("INVALID_CREDENTIALS", "帳號或密碼錯誤")
-        if not verify_password(password, user.password_hash):
-            raise unauthorized("INVALID_CREDENTIALS", "帳號或密碼錯誤")
+        if self.limiter is not None:
+            self.limiter.record_success(username)
         return user
 
     def get_by_token_subject(self, subject: str) -> Optional[User]:
@@ -108,8 +125,8 @@ bearer_scheme = HTTPBearer(auto_error=False, description="貼上 /auth/login 拿
 
 
 def get_auth_service(request: Request) -> AuthService:
-    """每次請求都用 app.state.user_repo 現場組一個，確保拿到最新的 repository。"""
-    return AuthService(request.app.state.user_repo)
+    """每次請求現場組一個；repository 與登入次數限制器都是整個 App 共用的。"""
+    return AuthService(request.app.state.user_repo, getattr(request.app.state, "login_limiter", None))
 
 
 def get_current_user(

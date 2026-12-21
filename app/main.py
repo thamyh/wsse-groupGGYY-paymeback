@@ -14,9 +14,16 @@ from fastapi import Depends, FastAPI
 from fastapi.responses import JSONResponse, RedirectResponse
 
 from .auth import get_current_user
-from .config import APP_VERSION, configure_logging, warn_if_insecure
+from .config import (
+    APP_VERSION,
+    LOGIN_LOCKOUT_SECONDS,
+    LOGIN_MAX_ATTEMPTS,
+    configure_logging,
+    warn_if_insecure,
+)
 from .database import Database
 from .errors import register_error_handlers
+from .rate_limit import LoginRateLimiter
 from .repository import SqlAlchemyRepository
 from .routers import auth, expenses, groups, payments, settlements
 from .services import SplitService
@@ -66,6 +73,7 @@ def create_app(database_url: Optional[str] = None) -> FastAPI:
     app.state.database = database  # get_db() 從這裡拿 Session
     app.state.service = SplitService(SqlAlchemyRepository(database, create_tables=False))
     app.state.user_repo = UserRepository(database)
+    app.state.login_limiter = LoginRateLimiter(LOGIN_MAX_ATTEMPTS, LOGIN_LOCKOUT_SECONDS)
 
     register_error_handlers(app)
 

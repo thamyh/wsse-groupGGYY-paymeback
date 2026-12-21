@@ -7,6 +7,8 @@
 | APP_ENV | development | 執行環境；設為 production 時會強制檢查 JWT_SECRET |
 | JWT_SECRET | （開發用預設值） | JWT 簽章金鑰；APP_ENV=production 時沒設會直接報錯、服務不啟動 |
 | ACCESS_TOKEN_EXPIRE_MINUTES | 60 | Access Token 有效分鐘數 |
+| LOGIN_MAX_ATTEMPTS | 5 | 同一帳號在鎖定時間內允許失敗的次數 |
+| LOGIN_LOCKOUT_SECONDS | 300 | 計算失敗次數的時間範圍，也是鎖住的秒數 |
 | LOG_LEVEL | INFO | 日誌等級 |
 | DATABASE_URL | 本機 SQLite | 見 app/database.py |
 """
@@ -43,6 +45,11 @@ APP_ENV = os.getenv("APP_ENV", "development").strip().lower()
 JWT_SECRET = resolve_jwt_secret()  # 正式環境沒設時，在 import 階段就失敗，uvicorn 起不來
 
 ACCESS_TOKEN_EXPIRE_MINUTES = int(os.getenv("ACCESS_TOKEN_EXPIRE_MINUTES", "60"))
+
+# ---------- 登入失敗次數限制 ----------
+
+LOGIN_MAX_ATTEMPTS = int(os.getenv("LOGIN_MAX_ATTEMPTS", "5"))
+LOGIN_LOCKOUT_SECONDS = int(os.getenv("LOGIN_LOCKOUT_SECONDS", "300"))
 
 # ---------- 日誌 ----------
 

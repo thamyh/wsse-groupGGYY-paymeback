@@ -47,6 +47,7 @@ sequenceDiagram
 | 金鑰讀環境變數 `JWT_SECRET` | 金鑰不進版控。沒設時開發與 CI 用預設值；**`APP_ENV=production` 卻沒設時服務直接起不來**，不會帶著不安全的金鑰上線 |
 | 密碼限制 8 字以上、72 bytes 以內 | bcrypt 只處理前 72 bytes，超過直接拒絕，不默默截斷（中文一字 3 bytes，所以看 bytes 不看字數） |
 | 401 依 HTTP 規範附 `WWW-Authenticate: Bearer` | 讓客戶端知道要用 Bearer token |
+| **同一帳號 5 分鐘內登入失敗 5 次，鎖 5 分鐘**（回 429 並附 `Retry-After`） | 擋住對單一帳號大量猜密碼。鎖住期間密碼正確也擋、且不跑 bcrypt（不讓人拿來耗 CPU）；不存在的帳號也照算，否則「會被鎖」就等於「帳號存在」；登入成功即清零 |
 
 ### 401 錯誤碼
 
@@ -56,6 +57,10 @@ sequenceDiagram
 | `INVALID_TOKEN` | token 格式錯、簽章不對（偽造），或對應的使用者不存在 |
 | `TOKEN_EXPIRED` | token 過期 |
 | `INVALID_CREDENTIALS` | 登入時帳號或密碼錯誤 |
+
+另有 **429 `TOO_MANY_LOGIN_ATTEMPTS`**：登入失敗次數過多，回應 header `Retry-After` 為還要等幾秒。
+
+> 失敗紀錄存在單一伺服器的記憶體，重啟後清空、多台伺服器不共用。本專案在 Render 只跑一台，足以擋下單純的暴力猜測；要跨機器時應改存資料庫或 Redis。另外以帳號為單位鎖定，代表別人可以故意打錯密碼讓某個帳號暫時登不進去，鎖定只有 5 分鐘以降低影響。
 
 ## 4. 健康檢查 `/health`
 
@@ -103,6 +108,8 @@ sequenceDiagram
 | `APP_ENV` | `development` | 設 `production` 時強制要求 `JWT_SECRET` |
 | `JWT_SECRET` | 開發用預設值 | JWT 簽章金鑰，正式環境必設 |
 | `ACCESS_TOKEN_EXPIRE_MINUTES` | `60` | token 有效分鐘數 |
+| `LOGIN_MAX_ATTEMPTS` | `5` | 同一帳號在鎖定時間內允許登入失敗的次數 |
+| `LOGIN_LOCKOUT_SECONDS` | `300` | 計算失敗次數的時間範圍，也是鎖住的秒數 |
 | `LOG_LEVEL` | `INFO` | 日誌等級 |
 
 產生正式環境金鑰：
